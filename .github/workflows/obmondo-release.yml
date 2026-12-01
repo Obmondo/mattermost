@@ -31,18 +31,27 @@ jobs:
           # The Makefile treats an unset build number as a development build,
           # which compiles in the source-available code.
           export BUILD_NUMBER="${TAG#obmondo-v}"
-          make build-client build-linux-amd64
-          go version -m bin/mattermost > buildinfo.txt
-          grep -q -- '-tags=' buildinfo.txt
-          if grep -E -- '-tags=.*(enterprise|sourceavailable)' buildinfo.txt; then
+          make setup-go-work
+          go list -deps -tags production ./cmd/mattermost ./cmd/mmctl > deps.txt
+          if grep 'mattermost/server/v8/enterprise' deps.txt; then
             echo "license-restricted code in the build"
             exit 1
           fi
+          make build-client build-linux-amd64
+          for binary in mattermost mmctl; do
+            go version -m "bin/$binary" > buildinfo.txt
+            grep -q -- '-tags=' buildinfo.txt
+            if grep -E -- '-tags=.*(enterprise|sourceavailable)' buildinfo.txt; then
+              echo "license-restricted build tag in $binary"
+              exit 1
+            fi
+          done
           make package-linux-amd64
 
       - name: Publish
         run: |
-          gh release create "$TAG" server/dist/mattermost-team-linux-amd64.tar.gz --title "$TAG" --notes "Source: this tag"
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Source: this tag"
+          gh release upload "$TAG" server/dist/mattermost-team-linux-amd64.tar.gz --clobber
           echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           image="ghcr.io/obmondo/mattermost-server:${TAG#obmondo-}"
           docker build -t "$image" --build-arg MM_PACKAGE="https://github.com/Obmondo/mattermost/releases/download/$TAG/mattermost-team-linux-amd64.tar.gz" server/build
