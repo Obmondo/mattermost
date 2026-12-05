@@ -3,17 +3,17 @@ name: Obmondo release
 on:
   push:
     tags: ['obmondo-v*']
+  pull_request:
+    branches: ['obmondo-*']
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-24.04
     env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ github.event_name == 'push' && github.ref_name || 'obmondo-vpull-request' }}
       BUILD_ENTERPRISE: "false"
     steps:
       - uses: actions/checkout@v7
@@ -48,6 +48,30 @@ jobs:
           done
           make package-linux-amd64
 
+      - name: Keep the package for publishing
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: server/dist/mattermost-team-linux-amd64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: server/dist
       - name: Publish
         run: |
           gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Source: this tag"
