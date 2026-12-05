@@ -5,6 +5,7 @@ on:
     tags: ['obmondo-v*']
   pull_request:
     branches: ['obmondo-*']
+  workflow_dispatch:
 
 permissions:
   contents: read

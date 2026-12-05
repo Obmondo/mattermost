@@ -26,6 +26,8 @@ set -euo pipefail; OLD=v11.7.16 NEW=v11.7.17 BASE=obmondo-11.7 REV=1 R=Obmondo/m
 
 ## 1. Check upstream
 
+Every Sunday the `Upstream check` workflow looks for a newer upstream tag in the base branch's release line. If it merges cleanly, the workflow opens a draft pull request from `update-$NEW` with a GitHub-signed merge commit and starts its build: check out that branch and continue at step 3. If it fails with a merge conflict, merge by hand from step 1.
+
 ```bash
 test -z "$(git status --porcelain)"
 git remote get-url upstream   # if missing: git remote add upstream https://github.com/mattermost/mattermost.git

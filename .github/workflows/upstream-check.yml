@@ -1,0 +1,61 @@
+name: Upstream check
+
+on:
+  schedule:
+    - cron: '0 6 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: upstream-check
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      UPSTREAM: mattermost/mattermost
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Open a pull request for a new upstream release
+        run: |
+          series="${BASE#obmondo-}"
+          tags() { gh api "repos/$1/git/matching-refs/tags/$2" --paginate --jq '.[].ref' | sed 's#^refs/tags/##'; }
+          new=$(tags "$UPSTREAM" "v$series." | grep -E "^v${series//./\\.}\.[0-9]+$" | sort -V | tail -1)
+          ours=$(tags "$R" "obmondo-v$series." | sed -E 's/^obmondo-//; s/-[0-9]+$//' | sort -V | tail -1)
+          echo "Upstream $new, ours ${ours:-none}"
+          if [ -z "$new" ] || [ "$(printf '%s\n%s\n' "$new" "$ours" | sort -V | tail -1)" = "$ours" ]; then
+            exit 0
+          fi
+
+          branch="update-$new"
+          if gh api "repos/$R/branches/$branch" > /dev/null 2>&1; then
+            echo "$branch already exists"
+            exit 0
+          fi
+
+          sha=$(gh api "repos/$UPSTREAM/commits/$new" --jq 'select(.commit.verification.verified) | .sha')
+          if [ -z "$sha" ]; then
+            echo "::error::Upstream $new is not a verified commit"
+            exit 1
+          fi
+
+          base_sha=$(gh api "repos/$R/branches/$BASE" --jq .commit.sha)
+          gh api -X POST "repos/$R/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" > /dev/null
+          if ! gh api -X POST "repos/$R/merges" -f base="$branch" -f head="$sha" -f commit_message="Update to upstream $new" > /dev/null; then
+            gh api -X DELETE "repos/$R/git/refs/heads/$branch"
+            echo "::error::Upstream $new does not merge cleanly into $BASE; merge it by hand with the upgrade skill"
+            exit 1
+          fi
+
+          gh api "repos/$R/pulls" -f base="$BASE" -f head="$branch" -F draft=true \
+            -f title="Update to upstream $new" \
+            -f body="Merges upstream $new. Before merging, check the fork's changes (step 3 of the upgrade skill) and read the release notes: https://docs.mattermost.com/product-overview/mattermost-server-releases.html" \
+            --jq .html_url
+          # Pull requests opened with this token do not trigger workflows, so start the build directly.
+          gh workflow run obmondo-release.yml -R "$R" --ref "$branch"
