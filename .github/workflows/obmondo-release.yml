@@ -37,6 +37,8 @@ jobs:
             echo "license-restricted code in the build"
             exit 1
           fi
+          go vet -tags production ./cmd/... ./config/... ./channels/app/oauthproviders/...
+          go test -tags production ./channels/app/oauthproviders/...
           make build-client build-linux-amd64
           for binary in mattermost mmctl; do
             go version -m "bin/$binary" > buildinfo.txt
