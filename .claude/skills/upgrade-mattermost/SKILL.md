@@ -62,6 +62,7 @@ The diff holds only the fork's changes. The grep prints nothing. Confirm that:
 - `EnableSignUpWithGitLab`, `GitLabButtonColor` and `GitLabButtonText` are set outside the license check in `server/config/client.go`.
 - `server/cmd/mattermost/main.go` imports `oauthproviders/gitlab` and not `enterprise`.
 - `server/build/release.mk` packages `LICENSE.txt`.
+- `maxUsersLimit` and `maxUsersHardLimit` are `0` in `server/channels/app/limits.go`, which turns off the user limit for unlicensed servers.
 - The first entry in `server/public/model/version.go` is the new version.
 
 Tell the user if `PLUGIN_PACKAGES` in `server/Makefile` changed: those plugins ship in the package under their own licenses.
