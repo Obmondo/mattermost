@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	maxUsersLimit     = 200
+	maxUsersLimit     = 0
 	maxUsersHardLimit = 250
 )
 
