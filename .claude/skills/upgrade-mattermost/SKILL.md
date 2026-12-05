@@ -66,6 +66,13 @@ The diff holds only the fork's changes. The grep prints nothing. Confirm that:
 
 Tell the user if `PLUGIN_PACKAGES` in `server/Makefile` changed: those plugins ship in the package under their own licenses.
 
+Upstream's own workflows need Mattermost's secrets and are disabled in this repository; only `Obmondo release` runs. A workflow file added by the merge starts enabled. List the enabled ones and disable all but `Obmondo release`, after telling the user which:
+
+```bash
+gh api repos/$R/actions/workflows --paginate --jq '.workflows[]|select(.state=="active" and .name!="Obmondo release")|[.id,.name]|@tsv'
+gh workflow disable <id> -R $R
+```
+
 ## 4. Open a draft pull request
 
 ```bash
@@ -125,5 +132,6 @@ Continue at step 3. Check plugin and login changes, and the minimum PostgreSQL v
 |---|---|
 | Building with `BUILD_NUMBER` unset | A development build with source-available code |
 | Checking only the server binary | `mmctl` can import enterprise code too |
+| Leaving a new upstream workflow enabled | Red checks on every pull request, from secrets the fork lacks |
 | Tagging the branch head instead of the approved commit | Publishes something nobody reviewed |
 | Naming customers, internal hosts or AI tools in commits or PRs | This repository is public |
