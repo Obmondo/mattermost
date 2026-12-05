@@ -1,0 +1,84 @@
+name: Obmondo release
+
+on:
+  push:
+    tags: ['obmondo-v*']
+  pull_request:
+    branches: ['obmondo-*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event_name == 'push' && github.ref_name || 'obmondo-vpull-request' }}
+      BUILD_ENTERPRISE: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Build
+        working-directory: server
+        run: |
+          # The Makefile treats an unset build number as a development build,
+          # which compiles in the source-available code.
+          export BUILD_NUMBER="${TAG#obmondo-v}"
+          make setup-go-work
+          go list -deps -tags production ./cmd/mattermost ./cmd/mmctl > deps.txt
+          if grep 'mattermost/server/v8/enterprise' deps.txt; then
+            echo "license-restricted code in the build"
+            exit 1
+          fi
+          go vet -tags production ./cmd/... ./config/... ./channels/app/oauthproviders/...
+          go test -tags production ./channels/app/oauthproviders/...
+          make build-client build-linux-amd64
+          for binary in mattermost mmctl; do
+            go version -m "bin/$binary" > buildinfo.txt
+            grep -q -- '-tags=' buildinfo.txt
+            if grep -E -- '-tags=.*(enterprise|sourceavailable)' buildinfo.txt; then
+              echo "license-restricted build tag in $binary"
+              exit 1
+            fi
+          done
+          make package-linux-amd64
+
+      - name: Keep the package for publishing
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: server/dist/mattermost-team-linux-amd64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: server/dist
+      - name: Publish
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --title "$TAG" --notes "Source: this tag"
+          gh release upload "$TAG" server/dist/mattermost-team-linux-amd64.tar.gz --clobber
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="ghcr.io/obmondo/mattermost-server:${TAG#obmondo-}"
+          docker build -t "$image" --build-arg MM_PACKAGE="https://github.com/Obmondo/mattermost/releases/download/$TAG/mattermost-team-linux-amd64.tar.gz" server/build
+          docker push "$image"
