@@ -11,7 +11,7 @@ import (
 
 const (
 	maxUsersLimit     = 0
-	maxUsersHardLimit = 250
+	maxUsersHardLimit = 0
 )
 
 // GetServerLimits returns the server's seat/post-history limits. The license-derived
