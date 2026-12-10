@@ -57,6 +57,13 @@ jobs:
               exit 1
             fi
           done
+          # The linker ignores -X for a variable that no longer exists, so check the
+          # binary itself: an upstream rename would otherwise ship an empty key.
+          # -trimpath keeps -ldflags out of the build info, so go version -m cannot show it.
+          if [ -n "$MM_GIPHY_SDK_KEY" ] && ! grep -qaF -- "$MM_GIPHY_SDK_KEY" bin/mattermost; then
+            echo "the GIPHY key is not compiled into bin/mattermost"
+            exit 1
+          fi
           make package-linux-amd64
 
       - name: Keep the package for publishing
