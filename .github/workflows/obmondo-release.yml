@@ -27,7 +27,16 @@ jobs:
 
       - name: Build
         working-directory: server
+        env:
+          # The Makefile compiles this into model.MattermostGiphySdkKey, the key the
+          # GIF picker uses when ServiceSettings.GiphySdkKey is empty. Official images
+          # carry Mattermost's own key; without one the picker shows "Error loading GIFs".
+          MM_GIPHY_SDK_KEY: ${{ secrets.MM_GIPHY_SDK_KEY }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -z "$MM_GIPHY_SDK_KEY" ]; then
+            echo "the MM_GIPHY_SDK_KEY secret is not set"
+            exit 1
+          fi
           # The Makefile treats an unset build number as a development build,
           # which compiles in the source-available code.
           export BUILD_NUMBER="${TAG#obmondo-v}"
