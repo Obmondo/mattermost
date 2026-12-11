@@ -27,7 +27,16 @@ jobs:
 
       - name: Build
         working-directory: server
+        env:
+          # The Makefile compiles this into model.MattermostGiphySdkKey, the key the
+          # GIF picker uses when ServiceSettings.GiphySdkKey is empty. Official images
+          # carry Mattermost's own key; without one the picker shows "Error loading GIFs".
+          MM_GIPHY_SDK_KEY: ${{ secrets.MM_GIPHY_SDK_KEY }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -z "$MM_GIPHY_SDK_KEY" ]; then
+            echo "the MM_GIPHY_SDK_KEY secret is not set"
+            exit 1
+          fi
           # The Makefile treats an unset build number as a development build,
           # which compiles in the source-available code.
           export BUILD_NUMBER="${TAG#obmondo-v}"
@@ -48,6 +57,13 @@ jobs:
               exit 1
             fi
           done
+          # The linker ignores -X for a variable that no longer exists, so check the
+          # binary itself: an upstream rename would otherwise ship an empty key.
+          # -trimpath keeps -ldflags out of the build info, so go version -m cannot show it.
+          if [ -n "$MM_GIPHY_SDK_KEY" ] && ! grep -qaF -- "$MM_GIPHY_SDK_KEY" bin/mattermost; then
+            echo "the GIPHY key is not compiled into bin/mattermost"
+            exit 1
+          fi
           make package-linux-amd64
 
       - name: Keep the package for publishing
