@@ -48,8 +48,14 @@ jobs:
           base_sha=$(gh api "repos/$R/branches/$BASE" --jq .commit.sha)
           gh api -X POST "repos/$R/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" > /dev/null
           if ! gh api -X POST "repos/$R/merges" -f base="$branch" -f head="$sha" -f commit_message="Update to upstream $new" > /dev/null; then
-            gh api -X DELETE "repos/$R/git/refs/heads/$branch"
-            echo "::error::Upstream $new does not merge cleanly into $BASE; merge it by hand with the upgrade skill"
+            # Delete the branch only while it still points where this run created it.
+            head_sha=$(gh api "repos/$R/git/ref/heads/$branch" --jq .object.sha)
+            if [ "$head_sha" = "$base_sha" ]; then
+              gh api -X DELETE "repos/$R/git/refs/heads/$branch"
+            else
+              echo "::warning::$branch moved since this run created it, so it was left in place"
+            fi
+            echo "::error::Upstream $new did not merge into $BASE; merge it by hand with the upgrade skill"
             exit 1
           fi
 
