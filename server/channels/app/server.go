@@ -843,6 +843,75 @@ var corsAllowedMethods = []string{
 	"DELETE",
 }
 
+func (s *Server) maximumURLLength() int {
+	return *s.platform.Config().ServiceSettings.MaximumURLLength
+}
+
+func (s *Server) contentTypeHeaderLimitEnabled() bool {
+	return s.platform.Config().FeatureFlags.ContentTypeHeaderLimit
+}
+
+func (s *Server) renderURLTooLong(w http.ResponseWriter, r *http.Request) {
+	if metrics := s.platform.Metrics(); metrics != nil {
+		metrics.IncrementHTTPRequest()
+		metrics.IncrementHTTPError()
+	}
+
+	cfg := s.platform.Config()
+	appErr := model.NewAppError("ServeHTTP", "basic_security_check.url.too_long_error", nil, "", http.StatusRequestURITooLong)
+	t, _ := i18n.GetTranslationsAndLocaleFromRequest(r)
+	appErr.Translate(t)
+
+	subpath, _ := utils.GetSubpathFromConfig(cfg)
+	if strings.HasPrefix(r.URL.Path, path.Join(subpath, "api")+"/") {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(appErr.StatusCode)
+		if _, err := w.Write([]byte(appErr.ToJSON())); err != nil {
+			mlog.Warn("Error writing URL too long response", mlog.Err(err))
+		}
+		return
+	}
+
+	utils.RenderWebAppError(cfg, w, r, appErr, s.platform.AsymmetricSigningKey())
+}
+
+func renderURLTooLongText(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, http.StatusText(http.StatusRequestURITooLong), http.StatusRequestURITooLong)
+}
+
+// limitURLLength rejects an over-length request URI or Host header, both of which can be
+// echoed into redirects, before next runs. It must wrap the router itself, since mux
+// redirects unclean paths before any route handler is reached.
+func limitURLLength(maxURLLength func() int, tooLong http.HandlerFunc, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if maxLength := maxURLLength(); len(r.RequestURI) > maxLength || len(r.Host) > maxLength {
+			tooLong(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// maxContentTypeHeaderBytes caps the Content-Type header well above any legitimate value
+// (a multipart boundary is at most a few hundred bytes) while staying far below the size an
+// attacker needs to amplify memory in mime.ParseMediaType, which allocates a nested map for
+// every distinct RFC 2231 starred parameter.
+const maxContentTypeHeaderBytes = 8 * 1024
+
+// limitContentTypeLength rejects an over-length Content-Type header before next runs. Form
+// parsing (r.ParseForm/r.FormValue) feeds this header to mime.ParseMediaType, so an
+// unauthenticated request to a sessionless endpoint that parses a form (such as the OAuth
+// token and SAML login endpoints) can otherwise exhaust server memory.
+func limitContentTypeLength(enabled func() bool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(r.Header.Get("Content-Type")) > maxContentTypeHeaderBytes && enabled() {
+			http.Error(w, http.StatusText(http.StatusRequestHeaderFieldsTooLarge), http.StatusRequestHeaderFieldsTooLarge)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // golang.org/x/crypto/acme/autocert/autocert.go
 func handleHTTPRedirect(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
@@ -935,6 +1004,9 @@ func (s *Server) Start() error {
 	case model.ServiceEnvironmentDev:
 	}
 
+	handler = limitContentTypeLength(s.contentTypeHeaderLimitEnabled, handler)
+	handler = limitURLLength(s.maximumURLLength, s.renderURLTooLong, handler)
+
 	if allowedOrigins := *s.platform.Config().ServiceSettings.AllowCorsFrom; allowedOrigins != "" {
 		exposedCorsHeaders := *s.platform.Config().ServiceSettings.CorsExposedHeaders
 		allowCredentials := *s.platform.Config().ServiceSettings.CorsAllowCredentials
@@ -1014,7 +1086,7 @@ func (s *Server) Start() error {
 			if *s.platform.Config().ServiceSettings.UseLetsEncrypt {
 				server := &http.Server{
 					Addr:     httpListenAddress,
-					Handler:  m.HTTPHandler(nil),
+					Handler:  limitURLLength(s.maximumURLLength, renderURLTooLongText, m.HTTPHandler(nil)),
 					ErrorLog: s.Log().With(mlog.String("source", "le_forwarder_server")).StdLogger(mlog.LvlError),
 				}
 				go func() {
@@ -1032,7 +1104,7 @@ func (s *Server) Start() error {
 					defer redirectListener.Close()
 
 					server := &http.Server{
-						Handler:  http.HandlerFunc(handleHTTPRedirect),
+						Handler:  limitURLLength(s.maximumURLLength, renderURLTooLongText, http.HandlerFunc(handleHTTPRedirect)),
 						ErrorLog: s.Log().With(mlog.String("source", "forwarder_server")).StdLogger(mlog.LvlError),
 					}
 					if err := server.Serve(redirectListener); err != nil {
@@ -1130,6 +1202,8 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) startLocalModeServer() error {
+	// The URL length limit is deliberately not applied here: the socket is only reachable
+	// by an administrator with host access, and no browser consumes these responses.
 	s.localModeServer = &http.Server{
 		Handler: s.LocalRouter,
 	}
