@@ -312,7 +312,7 @@ describe('components/login/Login', () => {
             state,
         );
 
-        const button = screen.getByRole('link', {name: 'Gitlab Icon GitLab 2'});
+        const button = screen.getByRole('link', {name: 'Obmondo Icon GitLab 2'});
 
         expect(button.style.color).toBe('rgb(0, 255, 0)');
         expect(button.style.borderColor).toBe('rgb(0, 255, 0)');
