@@ -143,14 +143,6 @@ func generateDevCSP(c Context) string {
 	return " " + strings.Join(devCSP, " ")
 }
 
-func (h Handler) basicSecurityChecks(c *Context, w http.ResponseWriter, r *http.Request) {
-	maxURLCharacters := *c.App.Config().ServiceSettings.MaximumURLLength
-	if len(r.RequestURI) > maxURLCharacters {
-		c.Err = model.NewAppError("basicSecurityChecks", "basic_security_check.url.too_long_error", nil, "", http.StatusRequestURITooLong)
-		return
-	}
-}
-
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w = newWrappedWriter(w)
 	now := time.Now()
@@ -202,12 +194,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	c.Params = ParamsFromRequest(r)
 	c.Logger = c.App.Log()
-
-	h.basicSecurityChecks(c, w, r)
-	if c.Err != nil {
-		h.handleContextError(c, w, r)
-		return
-	}
 
 	var maxBytes int64
 	if h.FileAPI {
@@ -400,6 +386,10 @@ func (h Handler) handleContextError(c *Context, w http.ResponseWriter, r *http.R
 		// replace the context error with this error if so,
 		newErr := model.NewAppError(c.Err.Where, "api.context.request_body_too_large.app_error", nil, "Use the setting `MaximumPayloadSizeBytes` in Mattermost config to configure allowed payload limit. Learn more about this setting in Mattermost docs at https://docs.mattermost.com/configure/environment-configuration-settings.html#maximum-payload-size", http.StatusRequestEntityTooLarge)
 		c.Err = newErr
+	}
+
+	if errors.Is(c.Err, utils.ErrJSONTooComplex) {
+		c.Err = model.NewAppError(c.Err.Where, "api.context.request_body_too_complex.app_error", nil, "", http.StatusRequestEntityTooLarge)
 	}
 
 	// Detect and fix AppError with missing StatusCode to prevent panics
