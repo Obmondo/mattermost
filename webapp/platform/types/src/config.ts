@@ -561,7 +561,6 @@ export type FileSettings = {
     EnablePublicLink: boolean;
     ExtractContent: boolean;
     ExtractContentTimeout: number;
-    ArchiveRecursion: boolean;
     PublicLinkSalt: string;
     InitialFont: string;
     AmazonS3AccessKeyId: string;
@@ -785,6 +784,7 @@ export type SamlSettings = {
     EnableSyncWithLdapIncludeAuth: boolean;
     IgnoreGuestsLdapSync: boolean;
     Verify: boolean;
+    VerifyAudience: boolean;
     Encrypt: boolean;
     SignRequest: boolean;
     IdpURL: string;

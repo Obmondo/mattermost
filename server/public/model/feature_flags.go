@@ -114,6 +114,27 @@ type FeatureFlags struct {
 	// (MM_LOG_PATH, or the default logs dir) aborts server startup and is rejected
 	// on config save. When off, the same paths only produce an error log line.
 	EnforceLogPathRoot bool
+
+	// FEATURE_FLAG_REMOVAL: SamlResponseXMLLimits - Remove this kill switch once
+	// the bound on SAML login responses is proven in production (MM-72158). When
+	// on, a SAML response whose XML, including its decrypted assertions, has too
+	// many elements or attributes, or too many encrypted assertions, is rejected
+	// before it is parsed.
+	SamlResponseXMLLimits bool
+
+	// FEATURE_FLAG_REMOVAL: WebSocketFrameLimits - Remove this kill switch once
+	// the bound on websocket request frames is proven in production (MM-72315).
+	// When on, a websocket request whose nesting depth or value count exceeds the
+	// limits for its connection is rejected before it is decoded, msgpack
+	// extension values are rejected, and frames from unauthenticated connections
+	// are not passed to plugins.
+	WebSocketFrameLimits bool
+
+	// FEATURE_FLAG_REMOVAL: ContentTypeHeaderLimit - Remove this kill switch once
+	// the bound on the Content-Type header is proven in production (MM-72884).
+	// When on, a request whose Content-Type header exceeds 8 KiB is rejected with
+	// 431 before any handler parses it.
+	ContentTypeHeaderLimit bool
 }
 
 func (f *FeatureFlags) SetDefaults() {
@@ -166,6 +187,12 @@ func (f *FeatureFlags) SetDefaults() {
 	f.ManagedChannelCategories = false
 
 	f.EnforceLogPathRoot = false
+
+	f.SamlResponseXMLLimits = true
+
+	f.WebSocketFrameLimits = true
+
+	f.ContentTypeHeaderLimit = true
 }
 
 // ToMap returns the feature flags as a map[string]string
